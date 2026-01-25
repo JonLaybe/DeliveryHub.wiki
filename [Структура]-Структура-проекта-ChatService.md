@@ -11,6 +11,8 @@
         │   ├── Services
         │   │   ├── IConversationService.cs
         │   │   └── ConversationService.cs
+        │   └── DTOs
+        │       └── CreateConversationRequest.cs
         │
         ├── ChatService.Domain
         │   ├── Entities
