@@ -135,5 +135,104 @@ POST /api/v1/auth/service-token
 
 Где хранить clientSecret :  либо в переменных окружения , либо в  secret storage 
 
+# 5. Авторизация на core микросервисах
+
+Базовая настройка (JWT Bearer) в каждом core сервисе:
+
+### 1) Добавить аутентификацию и авторизацию
+
+builder.Services.AddAuthentication("Bearer")
+
+    .AddJwtBearer("Bearer", options =>
+
+    {
+
+        options.Authority = "http://auth-service:8080"; // потом надо заменить на url API Gateway/AuthService
+
+
+
+        options.TokenValidationParameters = new()
+
+        {
+
+            ValidateIssuer = true,
+
+            ValidIssuer = "AuthService",
+
+
+
+            ValidateAudience = false, // или true, если добавим валидацию с aud
+
+            ValidateLifetime = true
+
+        };
+
+    });
+
+
+
+builder.Services.AddAuthorization();
+
+И обязательно:
+
+app.UseAuthentication();
+
+app.UseAuthorization();
+
+### 2) Закрывать контроллеры, либо только методы атрибутами
+
+•	Можно закрыть полностью:
+
+[Authorize]
+
+[ApiController]
+
+[Route("api/v1/orders")]
+
+public class OrdersController : ControllerBase { ... }
+
+•	Можно закрыть по ролям:
+
+[Authorize(Roles = "Admin")]
+
+•	А можно закрыть по policy:
+
+[Authorize(Policy = "Orders.Read")]
+
+### 2) Проверка подписи через JWKS (без “Authority”)
+
+Забирать JWKS по URL:
+
+•	AuthService JWKS: http://auth-service:8080/.well-known/jwks.json
+
+Дальше реализовать IssuerSigningKeyResolver с кешем.
+
+### 3) Как закрывать “важные” endpoint’ы
+
+•	Все write операции (POST/PUT/PATCH/DELETE) закрывать минимум [Authorize].
+
+•	Админские операции закрывать по ролям:
+
+	[Authorize(Roles="Admin")]
+
+•	Операци сервис-сервис закрывать по Policy :
+
+В JWT service token есть поле typ=service. 
+
+Значит можно проверять:
+
+builder.Services.AddAuthorization(o =>
+
+{
+
+    o.AddPolicy("ServiceOnly", p =>
+
+        p.RequireClaim("typ", "service"));
+
+});
+
+И закрывать:
+
+[Authorize(Policy = "ServiceOnly")]
 
 
