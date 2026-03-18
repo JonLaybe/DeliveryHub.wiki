@@ -14,9 +14,9 @@ AuthService endpoints
 
 •	Service token: POST /api/v1/auth/service-token
 
-•	Admin create user: POST /admin/users
+•	Admin создает user-а: POST /admin/users
 
-•	Admin assign role: POST /admin/users/{id}/roles
+•	Admin добавляет role user-у: POST /admin/users/{id}/roles
 
 
 
