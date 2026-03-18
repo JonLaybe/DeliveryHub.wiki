@@ -3,6 +3,23 @@
 	JWKS — публичные ключи AuthService для проверки подписи JWT (они сами тоже в формате JSON).
 	User token — JWT с typ=user, содержит роли (role) и scope.
 	Service token — JWT с typ=service, sub=clientId, scope.
+
+AuthService endpoints
+
+•	JWKS: GET /.well-known/jwks.json
+
+•	User login: POST /api/v1/auth/login
+
+•	User refresh: POST /api/v1/auth/refresh
+
+•	Service token: POST /api/v1/auth/service-token
+
+•	Admin create user: POST /admin/users
+
+•	Admin assign role: POST /admin/users/{id}/roles
+
+
+
 # 1. Регистрация пользователя
 Регистрация создаёт запись пользователя в таблице users и назначает дефолтную роль Customer.
 
