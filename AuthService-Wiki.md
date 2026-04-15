@@ -204,9 +204,14 @@ Authorization: Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6...
 
 * проверяются: iss (AuthService), exp (срок) и подпись RS256 - если что-то не верно → вернёт 401 автоматически.
 
+Чтобы эндпоинт сервиса В был только для сервисов, его помечают:
 
+* [Authorize(Policy="ServiceOnly")]  , то есть требовать claim ServiceOnly: typ=service 
+* дополнительно можно требовать [Authorize(Policy="Scope.Orders")]
 
+После успешной авторизации контроллер сервиса B работает как обычно и возвращает HTTP response сервису A:
 
+200 + JSON, или 403/401 если авторизация не прошла.
 
 # 5. Авторизация на core микросервисах
 
