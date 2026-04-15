@@ -116,13 +116,30 @@ POST /api/v1/auth/refresh
 
 5	дальше применяет правила авторизации (по ролям или политикам – как решите на своем микросервисе).
 
-# 4. Как core микросервисы получают токены (service-to-service)
+# 4. Как core микросервисы получают и используют токены (service-to-service)
+
+Пусть сервис A хочет получить что-то из сервиса B.
+
+В конфигурации сервиса A (env/secret store) лежит его "учётка":
+
+* Auth__BaseUrl = http://auth-service:8080 (внутри docker сети)
+
+* Auth__ClientId = orders-service
+
+* Auth__ClientSecret = supersecret
+
+* Auth__Scope = orders
+
+## 1) Сервис A вызывает хочет получить у AuthService /service-token
 
 Core сервис получает service token у AuthService:
 
+Сервис A делает HTTP POST:
+
+URL: 
 POST /api/v1/auth/service-token
 
-### Request
+Body: JSON
 
 {
 
@@ -134,7 +151,9 @@ POST /api/v1/auth/service-token
 
 }
 
-### Response
+Где хранится clientSecret :  либо в переменных окружения , либо в  secret storage 
+
+В ответ получает Response: JSON 
 
 {
 
@@ -146,11 +165,48 @@ POST /api/v1/auth/service-token
 
 }
 
-### Как микросервис использует токен при вызове другого микросервиса:
+## 2) Где и как сервис A хранит этот service token
 
-	Authorization: Bearer <service_access_token>
+Service token хранится **в памяти процесса** (in-memory cache) вместе со временем истечения (expires_at).
 
-Где хранить clientSecret :  либо в переменных окружения , либо в  secret storage 
+Сервис A после получения токена сохраняет у себя:
+
+* cachedToken = access_token
+* expiresAt = now + expires_in - safetyWindow
+
+, где safetyWindow (например 30–60 секунд) нужен, чтобы не попасть в ситуацию “токен истёк прямо во время запроса”.
+
+А при следующих вызовах в сервис B: если now < expiresAt → берёт токен из памяти и не ходит в AuthService, иначе → заново запрашивает новый service token.
+
+### Как микросервис А использует токен при вызове другого микросервиса В:
+
+Сервис A делает HTTP запрос к сервису B: 
+
+GET http://discount-service:8080/api/v1/discount/rules
+
+и кладёт в header токен ровно так же, как user JWT: 
+
+Authorization: Bearer <cached_service_access_token>
+
+## 3) Как сервис B принимает запрос и валидирует service token
+
+В сервис B приходит обычный HTTP запрос, где есть заголовок:
+
+Authorization: Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6...
+
+Сервис В уже имеет:
+
+* AddAuthentication().AddJwtBearer(...)
+
+* UseAuthentication(); UseAuthorization();
+
+* валидация подписи — по JWKS AuthService (/.well-known/jwks.json)
+
+* проверяются: iss (AuthService), exp (срок) и подпись RS256 - если что-то не верно → вернёт 401 автоматически.
+
+
+
+
 
 # 5. Авторизация на core микросервисах
 
