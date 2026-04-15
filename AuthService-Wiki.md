@@ -215,102 +215,177 @@ Authorization: Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6...
 
 # 5. Авторизация на core микросервисах
 
-Базовая настройка (JWT Bearer) в каждом core сервисе:
+Договорились, что на фронте refresh_token и access_token будем хранить в localStorage.
+Это не безопасно, но для простоты пока так. В идеале надо refresh_token хранить в HttpOnly cookie, а access_token хранить в памяти приложения, для React в store/контексте, без записи в localStorage.
 
-### 1) Добавить аутентификацию и авторизацию
+## 1) От фронта приходит запрос вида:
 
-builder.Services.AddAuthentication("Bearer")
+Когда будет через gateway:
 
-    .AddJwtBearer("Bearer", options =>
+GET https://api.example.com/api/v1/orders/123
 
-    {
+Пока напрямую (в dev):
 
-        options.Authority = "http://auth-service:8080"; // потом надо заменить на url API Gateway/AuthService
+GET http://localhost:8081/api/v1/orders/123
 
+С заголовком (именно header) "Authorization: Bearer <access_token>"
 
+## 2) Как настроена аутентификация и авторизация на core-сервисе (Program.cs)
 
-        options.TokenValidationParameters = new()
+Добавить NuGet: Microsoft.AspNetCore.Authentication.JwtBearer.
 
-        {
-
-            ValidateIssuer = true,
-
-            ValidIssuer = "AuthService",
-
-
-
-            ValidateAudience = false, // или true, если добавим валидацию с aud
-
-            ValidateLifetime = true
-
-        };
-
-    });
-
-
-
-builder.Services.AddAuthorization();
-
-И обязательно:
+Включить авторизацию и аутентификацию в микросервисе.
+После var app = builder.Build(); добавить:
 
 app.UseAuthentication();
-
 app.UseAuthorization();
 
-### 2) Закрывать контроллеры, либо только методы атрибутами
+Как проверяем токен на сервисе:
+1. Публичные ключи берём из /.well-known/jwks.json
+2. Проверяем issuer = "AuthService"
+3. Шифрование по RS256
 
-•	Можно закрыть полностью:
+Как это выглядит в коде (нашла пример в чужом проекте): 
+// 1) AuthN: JWT Bearer
 
-[Authorize]
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.RequireHttpsMetadata = false;
+
+        // откуда брать ключи подписи (JWKS)
+        //options.MetadataAddress = "http://auth-service:8080/.well-known/openid-configuration"; 
+        // пока у меня нет openid-configuration, поэтому НЕ используем это
+
+        // А делаем через IssuerSigningKeyResolver (ниже):
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = "AuthService",
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
+
+            ValidateIssuerSigningKey = true,
+
+            RoleClaimType = ClaimTypes.Role,
+            NameClaimType = ClaimTypes.Name
+        };
+
+        // Подпись через JWKS: сюда подключается резолвер ключей
+        options.TokenValidationParameters.IssuerSigningKeyResolver =
+            (token, securityToken, kid, validationParameters) =>
+            {
+                // Здесь нужно вернуть IEnumerable<SecurityKey> по kid из JWKS.
+                var jwksJson = new HttpClient().GetStringAsync("http://auth-service:8080/.well-known/jwks.json").GetAwaiter().GetResult();
+                var jwks = new JsonWebKeySet(jwksJson);
+
+                // Если kid найден — вернет нужный ключ; если kid нет — вернет все
+                return jwks.Keys;
+            };
+    });
+
+// 2) AuthZ: policies
+builder.Services.AddAuthorization(o =>
+{
+    o.AddPolicy("ServiceOnly", p => p.RequireClaim("typ", "service"));
+    // пример для user-only:
+    o.AddPolicy("UserOnly", p => p.RequireClaim("typ", "user"));
+});
+
+## 3) Как закрывать контроллеры/методы
+
+Вариант 1: закрыть весь контроллер:
+
+using Microsoft.AspNetCore.Authorization;
+
+[Authorize] // нужен любой валидный JWT
 
 [ApiController]
 
 [Route("api/v1/orders")]
 
-public class OrdersController : ControllerBase { ... }
-
-•	Можно закрыть по ролям:
-
-[Authorize(Roles = "Admin")]
-
-•	А можно закрыть по policy:
-
-[Authorize(Policy = "Orders.Read")]
-
-### 2) Проверка подписи через JWKS (без “Authority”)
-
-Забирать JWKS по URL:
-
-•	AuthService JWKS: http://auth-service:8080/.well-known/jwks.json
-
-Дальше реализовать IssuerSigningKeyResolver с кешем.
-
-### 3) Как закрывать “важные” endpoint’ы
-
-•	Все write операции (POST/PUT/PATCH/DELETE) закрывать минимум [Authorize].
-
-•	Админские операции закрывать по ролям:
-
-	[Authorize(Roles="Admin")]
-
-•	Операци сервис-сервис закрывать по Policy :
-
-В JWT service token есть поле typ=service. 
-
-Значит можно проверять:
-
-builder.Services.AddAuthorization(o =>
+public class OrdersController : ControllerBase
 
 {
 
-    o.AddPolicy("ServiceOnly", p =>
+     [HttpGet("{id}")]
 
-        p.RequireClaim("typ", "service"));
+     public IActionResult GetOrder(Guid id) => Ok();
 
-});
+ }
 
-И закрывать:
+Вариант 2: закрывать только некоторые методы
+
+[ApiController]
+
+[Route("api/v1/orders")]
+
+public class OrdersController : ControllerBase
+
+{
+
+    [HttpGet("{id}")]
+
+    [Authorize] // читать можно только авторизованным
+
+    public IActionResult GetOrder(Guid id) => Ok();
+
+    [HttpPost]
+
+    [Authorize(Roles = "Admin")] // создавать может только Admin
+
+    public IActionResult CreateOrder() => Ok();
+
+}
+
+
+Вариант 3: закрыть policy (например, только сервисы)
 
 [Authorize(Policy = "ServiceOnly")]
+
+[HttpPost("internal/recalc")]
+
+public IActionResult RecalcSomething() => Ok();
+
+## 4) Как именно происходит проверка подписи через JWKS
+
+4.1) Middleware JwtBearer достаёт токен: берёт заголовок Authorization, проверяет что там Bearer <jwt>, извлекает JWT строку.
+
+4.2) JWT разбирается на части
+
+JWT = header.payload.signature
+
+Где: 
+* header содержит alg=RS256, kid=auth-key-001
+* payload содержит claims (sub, typ, role, scope, exp, iss)
+
+4.3) Получение публичного ключа по kid
+
+Через IssuerSigningKeyResolver handler видит kid; затем вызывает resolver; resolver скачивает /.well-known/jwks.json; находит ключ с нужным kid → получает n и e; строит SecurityKey.
+
+4.4) Проверка подписи
+
+JwtBearer вычисляет подпись заново:
+
+* Берёт base64url(header) + "." + base64url(payload)
+* Проверяет RSA SHA256 подпись against signature
+* Если подпись не совпала → 401
+
+4.5) Проверка стандартных валидаторов
+* issuer: iss == "AuthService"
+* lifetime: exp > now (+ ClockSkew)
+
+Если всё ок → формируется ClaimsPrincipal (HttpContext.User).
+
+4.6) Авторизация
+
+UseAuthorization() + [Authorize]:
+
+* проверяет, аутентифицированный ли юзер
+* если [Authorize(Roles="Admin")] → проверяет наличие role claim
+* если policy → проверяет claim typ и т.п.
+
+Если не проходит → 403 (или 401, если вообще не аутентифицирован).
 
 
