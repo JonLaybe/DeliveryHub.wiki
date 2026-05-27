@@ -165,16 +165,23 @@ request body: JSON
 Что внутри service-to-service token:
 
 {
+
   "sub": "order-service", //Кто делает запрос
+
   "typ": "service", //Тип токена
+
   "scope": "service discount.read", //Права, которые получил сервис
+
   "iss": "AuthService", //Кто выпустил токен
+
   "nbf": 1779724125,
+
   "exp": 1779725025
+
 }
 
 
-## 2) Где OrderService хранит полученный service-to-service token
+## 2) Где OrderService хранит полученный service-to-service token и как его использует
 
 Service token хранится в памяти процесса (in-memory cache) вместе со временем истечения (expires_at).
 Не надо на каждый запрос к Discount лезть в Auth.
@@ -184,40 +191,135 @@ OrderService перед запросом в DiscountService проверяет, 
 Если токен скоро истечёт — заранее получает новый.
 Например, токен живёт 15 минут. Тогда OrderService может обновлять его за 1–2 минуты до истечения.
 
-### Как микросервис А использует токен при вызове другого микросервиса В:
+### Как OrderService потом вызывает DiscountService:
 
-Сервис A делает HTTP запрос к сервису B: 
+GET http://discount-service:8080/api/discounts
 
-GET http://discount-service:8080/api/v1/discount/rules
+Authorization: Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6... //<cached_service_access_token>
 
-и кладёт в header токен ровно так же, как user JWT: 
+## 3) Как сервис DiscountService принимает запрос и валидирует service token
 
-Authorization: Bearer <cached_service_access_token>
+DiscountService, получив запрос от OrderService, должен проверить токен:
 
-## 3) Как сервис B принимает запрос и валидирует service token
+1. Подпись JWT валидна.
+2. Подпись проверяется через публичный ключ AuthService.
+3. Публичный ключ берётся из JWKS endpoint:
+   http://auth-service:8080/.well-known/jwks.json
+4. issuer = AuthService.
+5. token не истёк.
+6. typ = service.
+7. scope содержит discount.read.
 
-В сервис B приходит обычный HTTP запрос, где есть заголовок:
-
-Authorization: Bearer eyJhbGciOiJSUzI1NiIsImtpZCI6...
-
-Сервис В уже имеет:
-
-* AddAuthentication().AddJwtBearer(...)
-
-* UseAuthentication(); UseAuthorization();
-
-* валидация подписи — по JWKS AuthService (/.well-known/jwks.json)
-
-* проверяются: iss (AuthService), exp (срок) и подпись RS256 - если что-то не верно → вернёт 401 автоматически.
-
-Чтобы эндпоинт сервиса В был только для сервисов, его помечают:
-
-* [Authorize(Policy="ServiceOnly")]  , то есть требовать claim ServiceOnly: typ=service 
-* дополнительно можно требовать [Authorize(Policy="Scope.Orders")]
-
-После успешной авторизации контроллер сервиса B работает как обычно и возвращает HTTP response сервису A:
+После успешной авторизации контроллер сервиса DiscountService работает как обычно и возвращает HTTP response сервису OrderService:
 
 200 + JSON, или 403/401 если авторизация не прошла.
+
+## 4) Что именно должно быть настроено в DiscountService для валидации service токена
+
+В docker-compose.yml у discount-service должны быть настройки, по которым он понимает: кто выпускает токены; где взять публичный ключ; какой issuer считать валидным.
+
+Пример:
+
+discount-service:
+
+  environment:
+
+    ASPNETCORE_ENVIRONMENT: Development
+
+    Jwt__Issuer: AuthService
+
+    Jwt__JwksUrl: http://auth-service:8080/.well-known/jwks.json    #это адрес внутри Docker-сети. Для ручной проверки JWKS через браузер/postman/Bruno, адрес будет: http://localhost:7119/.well-known/jwks.json
+
+1) В проект для DiscountService нужно добавить пакеты:
+
+<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="..." />
+
+<PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="..." />
+
+2) Добавить класс настроек JWT
+
+Создать файл JwtOptions.cs, например в DiscountService.WebApi/Auth/ или в любом удобном месте проекта. Такого содержания:
+
+namespace DiscountService.WebApi.Auth;
+
+public sealed class JwtOptions
+{
+    public string Issuer { get; init; } = null!; // берется из докер композ Jwt__Issuer: AuthService
+
+    public string JwksUrl { get; init; } = null!; // берется из докер композ Jwt__JwksUrl: http://auth-service:8080/.well-known/jwks.json
+}
+
+3) Добавить загрузчик JWKS-ключей 
+
+Удобно сделать классом типа JwksSigningKeyProvider.cs. Положит, например, в DiscountService.WebApi/Auth/
+
+В нем:
+
+DiscountService Идёт в AuthService по JwksUrl.
+ Получает JSON с публичным RSA-ключом.
+ Превращает его в SecurityKey.
+ Кэширует ключи на 10 минут.
+ Возвращает ключи JwtBearer middleware для проверки подписи.
+
+Примерное содержание класса выложу в ТГ.
+
+4) Добавить helper для проверки scope
+
+Сложность в том, чт в JWT scope хранится одной строкой (service discount.read), а проверять нужно отдельное значение (discount.read).
+
+Аналогично: класс типа ScopeAuthorizationHelper.cs можно положить, например в DiscountService.WebApi/Auth/
+
+Пример выложу в ТГ.
+
+5) Добавить константы политик авторизации
+
+Аналогично, например, DiscountAuthorizationPolicies.cs в DiscountService.WebApi/Auth/
+
+Пример выложу в ТГ.
+
+6) Добавить extension method для подключения авторизации
+
+Аналогично: AuthExtensions.cs в DiscountService.WebApi/Auth/
+
+Важно, чтобы JwksSigningKeyProvider создавался заранее и передавался в настройку.
+
+У меня в service-to-service token пока нет "aud": "...", поэтому в DiscountService пока нужно ставить ValidateAudience = false. 
+
+Если успею, потом добавлю Audience в AuthService и можно будет включить ValidateAudience = true, ValidAudience = "deliveryhub-services".
+
+Пример выложу в ТГ.
+
+7)Подключить это дело в Program.cs DiscountService
+
+using DiscountService.WebApi.Auth;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddControllers();
+
+builder.Services.AddServiceTokenAuthentication(builder.Configuration);
+
+var app = builder.Build();
+
+app.UseRouting();
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapControllers();
+
+app.Run();
+
+8) Как закрывать endpoints в DiscountService
+
+Логика policies такая:
+
+GET-запросы → discount.read
+
+POST/PUT/PATCH/DELETE → discount.write
+
+Пример контроллера выложу в ТГ.
+
 
 # 5. Авторизация на core микросервисах
 
