@@ -132,53 +132,57 @@ POST /api/v1/auth/refresh
 
 ВАЖНО: принимающий сервис (DiscountService) может валидировать подпись токена без обращения к AuthService на каждый запрос. Для этого достаточно после старта сервиса скачать публичные ключи для валидации JWT тут: GET http://localhost:7119/.well-known/jwks.json
 
-## 1) Сервис A вызывает хочет получить у AuthService /service-token
+## 1) Как OrderService получает service-to-service token у AuthService для чтения данных из DiscountService
 
-Core сервис получает service token у AuthService:
+OrderService отправляет запрос:
+POST /api/v1/auth/service-token (если ntcnbnm через postman, внешний адрес POST http://localhost:7119/api/v1/auth/service-token)
 
-Сервис A делает HTTP POST:
-
-URL: 
-POST /api/v1/auth/service-token
-
-Body: JSON
+request body: JSON
 
 {
 
   "clientId": "orders-service",
 
-  "clientSecret": "supersecret",
+  "clientSecret": "order-service-secret-dev",
 
-  "scope": "orders"
+  "scope": "service discount.read"  //ВАЖНО: точное название смотри в docker-compose.yml для order-service. Для запроса service admin.root -> будет 403 Forbidden
 
 }
 
-Где хранится clientSecret :  либо в переменных окружения , либо в  secret storage 
 
 В ответ получает Response: JSON 
 
 {
 
-  "access_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6...",
+  "access_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6...", // это JWT, который OrderService будет использовать при запросе в DiscountService
 
   "token_type": "Bearer",
 
-  "expires_in": 900
+  "expires_in": 900 //Токен живёт 900 секунд, то есть 15 минут
 
 }
 
-## 2) Где и как сервис A хранит этот service token
+Что внутри service-to-service token:
 
-Service token хранится **в памяти процесса** (in-memory cache) вместе со временем истечения (expires_at).
+{
+  "sub": "order-service", //Кто делает запрос
+  "typ": "service", //Тип токена
+  "scope": "service discount.read", //Права, которые получил сервис
+  "iss": "AuthService", //Кто выпустил токен
+  "nbf": 1779724125,
+  "exp": 1779725025
+}
 
-Сервис A после получения токена сохраняет у себя:
 
-* cachedToken = access_token
-* expiresAt = now + expires_in - safetyWindow
+## 2) Где OrderService хранит полученный service-to-service token
 
-, где safetyWindow (например 30–60 секунд) нужен, чтобы не попасть в ситуацию “токен истёк прямо во время запроса”.
-
-А при следующих вызовах в сервис B: если now < expiresAt → берёт токен из памяти и не ходит в AuthService, иначе → заново запрашивает новый service token.
+Service token хранится в памяти процесса (in-memory cache) вместе со временем истечения (expires_at).
+Не надо на каждый запрос к Discount лезть в Auth.
+OrderService перед запросом в DiscountService проверяет, есть ли актуальный service-token в памяти.
+Если токена нет — получает новый у AuthService.
+Если токен есть и ещё не истекает — использует его.
+Если токен скоро истечёт — заранее получает новый.
+Например, токен живёт 15 минут. Тогда OrderService может обновлять его за 1–2 минуты до истечения.
 
 ### Как микросервис А использует токен при вызове другого микросервиса В:
 
