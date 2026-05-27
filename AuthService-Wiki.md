@@ -118,17 +118,19 @@ POST /api/v1/auth/refresh
 
 # 4. Как core микросервисы получают и используют токены (service-to-service)
 
-Пусть сервис A хочет получить что-то из сервиса B.
+Пусть, например, OrderService хочет получить данные из → DiscountService.
 
-В конфигурации сервиса A (env/secret store) лежит его "учётка":
+Принципиальная схема такая:
+1. OrderService получает service-token у AuthService.
+2. OrderService вызывает DiscountService с заголовком Authorization: Bearer <token>.
+3. DiscountService проверяет:
+   - токен подписан AuthService;
+   - подпись валидна через JWKS;
+   - токен не истёк;
+   - typ = service;
+   - scope содержит нужное разрешение, например discount.read.
 
-* Auth__BaseUrl = http://auth-service:8080 (внутри docker сети)
-
-* Auth__ClientId = orders-service
-
-* Auth__ClientSecret = supersecret
-
-* Auth__Scope = orders
+ВАЖНО: принимающий сервис (DiscountService) может валидировать подпись токена без обращения к AuthService на каждый запрос. Для этого достаточно после старта сервиса скачать публичные ключи для валидации JWT тут: GET http://localhost:7119/.well-known/jwks.json
 
 ## 1) Сервис A вызывает хочет получить у AuthService /service-token
 
