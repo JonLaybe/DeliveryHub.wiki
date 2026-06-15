@@ -24,6 +24,16 @@ http://localhost:7119/openapi/v1.json
 
 http://localhost:7119/.well-known/jwks.json
 
+# Поднять фронт
+
+Из папки ..\DeliveryHub\deliveryhub.client
+
+В терминале: npm install
+
+И потом: npm run dev
+
+Проверить: http://localhost:5173
+
 
 
 
