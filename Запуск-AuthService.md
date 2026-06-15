@@ -24,6 +24,27 @@ http://localhost:7119/openapi/v1.json
 
 http://localhost:7119/.well-known/jwks.json
 
+## Проверка логина через PowerShell
+
+$login = Invoke-RestMethod `
+  -Method Post `
+  -Uri "http://localhost:7119/api/v1/auth/login" `
+  -ContentType "application/json" `
+  -Body '{"email":"seller.electronics@deliveryhub.local","password":"Seller123!"}'
+
+$login
+
+Сохранить токен:  $token = $login.access_token
+
+И проверить профиль:
+
+Invoke-RestMethod `
+  -Method Get `
+  -Uri "http://localhost:7119/api/v1/profile/me" `
+  -Headers @{ Authorization = "Bearer $token" }
+
+Если это работает, значит AuthService и профиль работают, а дальше уже проверяем фронт.
+
 # Поднять фронт
 
 Из папки ..\DeliveryHub\deliveryhub.client
