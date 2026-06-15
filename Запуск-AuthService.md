@@ -24,7 +24,9 @@ http://localhost:7119/openapi/v1.json
 
 http://localhost:7119/.well-known/jwks.json
 
-## Проверка логина через PowerShell
+## Проверка логина
+
+В терминале PowerShell
 
 $login = Invoke-RestMethod `
   -Method Post `
