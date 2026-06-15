@@ -26,7 +26,7 @@ http://localhost:7119/.well-known/jwks.json
 
 ## Проверка логина
 
-В терминале PowerShell
+В терминале PowerShell проверяем, что логин сидированного пользователя проходит, выдается аксесс токен:
 
 $login = Invoke-RestMethod `
   -Method Post `
