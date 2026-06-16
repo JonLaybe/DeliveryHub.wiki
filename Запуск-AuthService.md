@@ -47,6 +47,35 @@ Invoke-RestMethod `
 
 Если это работает, значит AuthService и профиль работают, а дальше уже проверяем фронт.
 
+### Сидированные пользователи для проверок
+
+* seller.electronics@deliveryhub.local
+* seller.clothes@deliveryhub.local
+* seller.food@deliveryhub.local
+* seller.books@deliveryhub.local
+
+Пароль у всех:
+
+Seller123!
+
+ID:
+
+seller.electronics@deliveryhub.local
+10000000-0000-0000-0000-000000000001
+
+seller.clothes@deliveryhub.local
+10000000-0000-0000-0000-000000000002
+
+seller.food@deliveryhub.local
+10000000-0000-0000-0000-000000000003
+
+seller.books@deliveryhub.local
+10000000-0000-0000-0000-000000000004
+
+Роль:
+
+Seller
+
 # Поднять фронт
 
 Из папки ..\DeliveryHub\deliveryhub.client
