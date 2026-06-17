@@ -72,11 +72,9 @@ seller.food@deliveryhub.local
 seller.books@deliveryhub.local
 10000000-0000-0000-0000-000000000004
 
-Роль:
+У всех роль: Seller
 
-Seller
-
-Админ: 
+Единственный сидированный пользователь админ: 
 admin@deliveryhub.local / Admin123!
 
 # Поднять фронт
