@@ -76,6 +76,9 @@ seller.books@deliveryhub.local
 
 Seller
 
+Админ: 
+admin@deliveryhub.local / Admin123!
+
 # Поднять фронт
 
 Из папки ..\DeliveryHub\deliveryhub.client
